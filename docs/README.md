@@ -597,7 +597,7 @@ type "resource" {
 | `arguments_bylines` | Allowed paragraph texts under `## Argument Reference` |
 | `attributes_bylines` | Allowed paragraph texts under `## Attribute Reference` |
 | `allow_missing_arguments_byline` | Don't require a byline paragraph |
-| `section "<name>" { ... }` | Declares a section in the doc structure. Order is the canonical doc order. Block fields: `required`, `forbidden`. See [`section_presence`](rules/section_presence.md) for details. |
+| `section "<name>" { ... }` | Declares a section in the doc structure. Order is the canonical doc order. Block fields: `required`, `forbidden`, and `heading_text` for an exact custom heading (default: title-cased section name). See [`section_presence`](rules/section_presence.md) for details. |
 | `frontmatter_require` | Fields that must be present in YAML frontmatter |
 | `frontmatter_forbid` | Fields that must be absent |
 | `region_aware` | Whether `region_argument` rule applies to this type |

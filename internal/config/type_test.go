@@ -303,6 +303,86 @@ type "ephemeral_with_notes" {
 	}
 }
 
+func TestLoad_CustomSectionHeadingText(t *testing.T) {
+	t.Parallel()
+
+	tests := map[string]struct {
+		section string
+		want    string
+		wantErr string
+	}{
+		"custom heading":             {section: `section "iam_permissions" { heading_text = "IAM Permissions" }`, want: "IAM Permissions"},
+		"default heading":            {section: `section "iam_permissions" {}`, want: "Iam Permissions"},
+		"empty heading falls back":   {section: `section "iam_permissions" { heading_text = "" }`, want: "Iam Permissions"},
+		"canonical heading rejected": {section: `section "example" { heading_text = "Examples" }`, wantErr: "heading_text"},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			cfgPath := filepath.Join(t.TempDir(), "swissshepherd.hcl")
+			writeFile(t, cfgPath, `type "test" {
+  schema_kind = "none"
+  website_paths = ["docs/{name}.md"]
+  `+tt.section+`
+}`)
+			cfg, err := config.Load(cfgPath)
+			if tt.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+					t.Fatalf("Load() error = %v, want %q", err, tt.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("Load() error = %v", err)
+			}
+			tp := cfg.GetType("test")
+			if got := tp.HeadingText(config.SectionName("iam_permissions")); got != tt.want {
+				t.Errorf("HeadingText() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestLoad_CustomSectionHeadingConflicts(t *testing.T) {
+	t.Parallel()
+
+	tests := map[string]struct {
+		style    string
+		sections string
+		wantErr  string
+	}{
+		"canonical exact":               {sections: `section "custom" { heading_text = "Import" }`, wantErr: "matches a canonical section"},
+		"reference prefix":              {sections: `section "custom" { heading_text = "Argument Notes" }`, wantErr: "matches a canonical section"},
+		"tfplugindocs prefix is custom": {style: `doc_style = "tfplugindocs"`, sections: `section "custom" { heading_text = "Argument Notes" }`},
+		"configured argument heading":   {sections: `section "custom" { heading_text = "My Arguments" }`, wantErr: "matches a canonical section"},
+		"duplicate custom heading": {sections: `section "notes" {}
+  section "other" { heading_text = "Notes" }`, wantErr: "same heading text"},
+		"duplicate explicit custom headings": {sections: `section "first" { heading_text = "IAM Permissions" }
+  section "second" { heading_text = "IAM Permissions" }`, wantErr: "same heading text"},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			cfgPath := filepath.Join(t.TempDir(), "swissshepherd.hcl")
+			writeFile(t, cfgPath, tt.style+`
+type "test" {
+  schema_kind = "none"
+  website_paths = ["docs/{name}.md"]
+  arguments_heading = "My Arguments"
+  `+tt.sections+`
+}`)
+			_, err := config.Load(cfgPath)
+			if tt.wantErr == "" {
+				if err != nil {
+					t.Fatalf("Load() error = %v", err)
+				}
+			} else if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+				t.Fatalf("Load() error = %v, want %q", err, tt.wantErr)
+			}
+		})
+	}
+}
+
 func TestLoad_InvalidType_DuplicateSection(t *testing.T) {
 	t.Parallel()
 

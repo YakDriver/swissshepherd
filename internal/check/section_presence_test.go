@@ -519,6 +519,83 @@ func TestSectionPresenceRule_CustomSectionInSpec(t *testing.T) {
 	}
 }
 
+func TestSectionPresenceRule_CustomHeadingText(t *testing.T) {
+	t.Parallel()
+
+	tests := map[string]struct {
+		spec   config.SectionSpec
+		source string
+		want   []string
+	}{
+		"exact heading accepted": {
+			spec:   config.SectionSpec{Name: "iam_permissions", HeadingText: "IAM Permissions", Required: true},
+			source: "## Example Usage\n\n## IAM Permissions\n",
+		},
+		"default spelling not accepted as override": {
+			spec:   config.SectionSpec{Name: "iam_permissions", HeadingText: "IAM Permissions", Required: true},
+			source: "## Example Usage\n\n## Iam Permissions\n",
+			want:   []string{"missing required section: ## IAM Permissions", "unknown level-2 section: ## Iam Permissions"},
+		},
+		"fallback spelling accepted": {
+			spec:   config.SectionSpec{Name: "iam_permissions", Required: true},
+			source: "## Example Usage\n\n## Iam Permissions\n",
+		},
+		"forbidden heading": {
+			spec:   config.SectionSpec{Name: "iam_permissions", HeadingText: "IAM Permissions", Forbidden: true},
+			source: "## Example Usage\n\n## IAM Permissions\n",
+			want:   []string{`section ## IAM Permissions is not allowed for type "resource"`},
+		},
+		"out of order": {
+			spec:   config.SectionSpec{Name: "iam_permissions", HeadingText: "IAM Permissions"},
+			source: "## IAM Permissions\n\n## Example Usage\n",
+			want:   []string{"section ## IAM Permissions appears before ## Example Usage; expected the reverse order"},
+		},
+		"unrelated heading remains unknown": {
+			spec:   config.SectionSpec{Name: "iam_permissions", HeadingText: "IAM Permissions"},
+			source: "## Example Usage\n\n## Other\n",
+			want:   []string{"unknown level-2 section: ## Other"},
+		},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			d, err := doc.Parse([]byte(tt.source), "test")
+			if err != nil {
+				t.Fatal(err)
+			}
+			tp := &config.Type{Name: "resource", Sections: []config.SectionSpec{{Name: "example", Required: true}, tt.spec}}
+			results := (&check.SectionPresenceRule{}).Check(check.CheckContext{Resource: "test", Type: tp, Doc: d})
+			var got []string
+			for _, result := range results {
+				got = append(got, result.Message)
+			}
+			slices.Sort(got)
+			slices.Sort(tt.want)
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("findings = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestSectionPresenceRule_CustomHeadingOrderDeterministic(t *testing.T) {
+	t.Parallel()
+
+	d, err := doc.Parse([]byte("## Example Usage\n\n## Notes\n"), "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Older configurations can have two custom names with the same default
+	// heading. Their equal offsets must not be ordered by map iteration.
+	tp := &config.Type{Name: "test", Sections: []config.SectionSpec{{Name: "example"}, {Name: "notes"}, {Name: "_notes"}}}
+	for range 100 {
+		results := (&check.SectionPresenceRule{}).Check(check.CheckContext{Resource: "test", Type: tp, Doc: d})
+		if len(results) != 0 {
+			t.Fatalf("unexpected findings for sections in order: %v", results)
+		}
+	}
+}
+
 func checkContains(t *testing.T, kind string, want, got []string) {
 	t.Helper()
 	if len(want) == 0 {
