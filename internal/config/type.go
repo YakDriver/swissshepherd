@@ -15,9 +15,8 @@ import (
 // timeouts, import — each correspond to a recognized field on doc.Sections
 // (or, in the case of title, a parser-level structure). Any other lowercase
 // snake_case identifier is treated as a custom section name; the heading
-// text is derived by title-casing it (e.g. "usage_notes" → "Usage Notes")
-// and matched against doc.Sections.UnknownHeadings rather than a typed
-// field.
+// text defaults to title-casing it (e.g. "usage_notes" → "Usage Notes")
+// and is matched against doc.Sections.UnknownHeadings rather than a typed field.
 type SectionName string
 
 // Recognized section names. The order of these constants matches the
@@ -76,13 +75,20 @@ func (n SectionName) IsCanonical() bool {
 
 // HeadingText returns the heading text the type expects for section n: the
 // type's arguments_heading or attributes_heading when set, otherwise the
-// canonical text (SectionName.HeadingText).
+// custom section's heading_text when set, otherwise SectionName.HeadingText.
 func (t *Type) HeadingText(n SectionName) string {
 	switch {
 	case n == SectionArguments && t.ArgumentsHeading != "":
 		return t.ArgumentsHeading
 	case n == SectionAttributes && t.AttributesHeading != "":
 		return t.AttributesHeading
+	}
+	if !n.IsCanonical() {
+		for _, spec := range t.Sections {
+			if spec.SectionName() == n && spec.HeadingText != "" {
+				return spec.HeadingText
+			}
+		}
 	}
 	return n.HeadingText()
 }
@@ -133,9 +139,10 @@ func (n SectionName) HeadingText() string {
 // Both true is a config error; both false means "optional" (allowed but
 // not required).
 type SectionSpec struct {
-	Name      string `hcl:"name,label"`
-	Required  bool   `hcl:"required,optional"`
-	Forbidden bool   `hcl:"forbidden,optional"`
+	Name        string `hcl:"name,label"`
+	Required    bool   `hcl:"required,optional"`
+	Forbidden   bool   `hcl:"forbidden,optional"`
+	HeadingText string `hcl:"heading_text,optional"`
 }
 
 // SectionName returns Name typed as a SectionName for use in checks.
@@ -258,6 +265,9 @@ func (t *Type) Validate() error {
 		if s.Required && s.Forbidden {
 			return fmt.Errorf("type %q: section %q has both required and forbidden set", t.Name, s.Name)
 		}
+		if s.HeadingText != "" && s.SectionName().IsCanonical() {
+			return fmt.Errorf("type %q: section %q: heading_text is only supported for custom sections", t.Name, s.Name)
+		}
 	}
 
 	for _, f := range t.FrontmatterRequire {
@@ -267,6 +277,32 @@ func (t *Type) Validate() error {
 		}
 	}
 
+	return nil
+}
+
+// validateSectionHeadings rejects explicit custom headings the parser would
+// assign to a canonical section, or that another custom section also claims.
+func (t *Type) validateSectionHeadings(tfplugindocs bool) error {
+	for i, spec := range t.Sections {
+		if spec.HeadingText == "" {
+			continue
+		}
+		text := spec.HeadingText
+		// Keep these in sync with the H2 classification in doc.ParseWithOptions.
+		if text == "Example Usage" || text == "Timeouts" || text == "Import" || text == "Signature" ||
+			text == t.ArgumentsHeading || text == t.AttributesHeading ||
+			(!tfplugindocs && (strings.HasPrefix(text, "Argument") || strings.HasPrefix(text, "Attribute"))) {
+			return fmt.Errorf("type %q: section %q: heading_text %q matches a canonical section", t.Name, spec.Name, text)
+		}
+		for j, other := range t.Sections {
+			if i == j || other.SectionName().IsCanonical() {
+				continue
+			}
+			if text == t.HeadingText(other.SectionName()) {
+				return fmt.Errorf("type %q: sections %q and %q have the same heading text %q", t.Name, spec.Name, other.Name, text)
+			}
+		}
+	}
 	return nil
 }
 

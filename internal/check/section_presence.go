@@ -82,7 +82,7 @@ func (r *SectionPresenceRule) checkPresence(ctx CheckContext) []Result {
 			results = append(results, checkTimeoutsAgainstSchema(ctx, ctx.Doc.Sections.Timeouts)...)
 			continue
 		}
-		present := sectionPresent(ctx.Doc.Sections, name)
+		present := sectionPresent(ctx.Doc.Sections, name, ctx.Type.HeadingText(name))
 		switch {
 		case spec.Required && !present:
 			results = append(results, Result{
@@ -127,14 +127,17 @@ func (r *SectionPresenceRule) checkOrder(ctx CheckContext) []Result {
 	// the spec, ordered by document offset.
 	var present []seen
 	for name := range pos {
-		offset, ok := sectionOffset(ctx.Doc.Sections, name)
+		offset, ok := sectionOffset(ctx.Doc.Sections, name, ctx.Type.HeadingText(name))
 		if !ok {
 			continue
 		}
 		present = append(present, seen{name: name, offset: offset})
 	}
 	slices.SortFunc(present, func(a, b seen) int {
-		return a.offset - b.offset
+		if a.offset != b.offset {
+			return a.offset - b.offset
+		}
+		return pos[a.name] - pos[b.name]
 	})
 
 	// Walk in document order. Each section's spec position must be >= the
@@ -172,11 +175,12 @@ func (r *SectionPresenceRule) checkUnknown(ctx CheckContext) []Result {
 	}
 
 	allowedCustomHeadings := make(map[string]bool, len(ctx.Type.Sections))
-	for name := range declared {
+	for _, spec := range ctx.Type.Sections {
+		name := spec.SectionName()
 		if name.IsCanonical() {
 			continue
 		}
-		allowedCustomHeadings[name.HeadingText()] = true
+		allowedCustomHeadings[ctx.Type.HeadingText(name)] = true
 	}
 
 	var results []Result
@@ -262,13 +266,12 @@ func checkTimeoutsAgainstSchema(ctx CheckContext, section *doc.Section) []Result
 // sectionPresent reports whether the named section exists in the doc.
 // Canonical sections are looked up via the typed fields on doc.Sections;
 // custom sections are matched by heading text against UnknownHeadings.
-func sectionPresent(s *doc.Sections, name config.SectionName) bool {
+func sectionPresent(s *doc.Sections, name config.SectionName, headingText string) bool {
 	if name.IsCanonical() {
 		return canonicalSection(s, name) != nil
 	}
-	wantText := name.HeadingText()
 	for _, h := range s.UnknownHeadings {
-		if h.Text == wantText {
+		if h.Text == headingText {
 			return true
 		}
 	}
@@ -277,7 +280,7 @@ func sectionPresent(s *doc.Sections, name config.SectionName) bool {
 
 // sectionOffset returns the byte offset of the named section in the doc,
 // or (0, false) when the section is absent. Used by the order check.
-func sectionOffset(s *doc.Sections, name config.SectionName) (int, bool) {
+func sectionOffset(s *doc.Sections, name config.SectionName, headingText string) (int, bool) {
 	if name.IsCanonical() {
 		section := canonicalSection(s, name)
 		if section == nil {
@@ -285,9 +288,8 @@ func sectionOffset(s *doc.Sections, name config.SectionName) (int, bool) {
 		}
 		return section.StartOffset, true
 	}
-	wantText := name.HeadingText()
 	for _, h := range s.UnknownHeadings {
-		if h.Text == wantText {
+		if h.Text == headingText {
 			return h.StartOffset, true
 		}
 	}

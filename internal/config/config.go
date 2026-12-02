@@ -354,6 +354,9 @@ func Load(path string) (*Config, error) {
 		if err := cfg.Types[i].Validate(); err != nil {
 			return nil, fmt.Errorf("config %s: %w", path, err)
 		}
+		if err := cfg.Types[i].validateSectionHeadings(cfg.Tfplugindocs()); err != nil {
+			return nil, fmt.Errorf("config %s: %w", path, err)
+		}
 	}
 
 	if err := cfg.resolveFiles(); err != nil {

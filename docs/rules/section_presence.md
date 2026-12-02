@@ -34,6 +34,7 @@ Each section block accepts:
 - `forbidden = true` — section must be absent
 - both unset — section is optional (allowed but not required)
 - both set — config error
+- `heading_text` — exact heading text for a custom section; unset or empty uses its title-cased name
 
 The order of `section` blocks IS the canonical doc order. A type with no `section` blocks (e.g. `guide`, `index`) skips this rule entirely.
 
@@ -43,7 +44,7 @@ The order of `section` blocks IS the canonical doc order. A type with no `sectio
 
 ## Custom section names
 
-Any other lowercase snake_case identifier opts the type into a non-canonical H2 section. The heading text is derived by title-casing the snake_case name. For example:
+Any other lowercase snake_case identifier opts the type into a non-canonical H2 section. By default, the heading text is derived by title-casing the snake_case name. Custom headings are matched case-sensitively. Set `heading_text` to match a different exact heading, including capitalization. The value is the parsed heading text, without `##` or Markdown formatting. For example:
 
 ```hcl
 type "ephemeral" {
@@ -56,6 +57,7 @@ type "ephemeral" {
   section "arguments"   { required = true }
   section "attributes"  { required = true }
   section "usage_notes" {}    # → ## Usage Notes
+  section "iam_permissions" { heading_text = "IAM Permissions" }
 }
 
 type "action" {
@@ -69,6 +71,12 @@ type "action" {
   section "arguments"             { required = true }
 }
 ```
+
+> [!WARNING]
+> An explicit `heading_text` that matches a canonical section (including the `Argument` and `Attribute` prefixes in reference style) or another custom section is a config error.
+
+> [!Note]
+> `heading_text` is only supported for custom sections, not canonical names. Use the type's `arguments_heading` and `attributes_heading` for those two canonical sections. As with other sections, an explicit custom heading participates in presence and order checks at its declared position.
 
 ## Check-side configuration
 
