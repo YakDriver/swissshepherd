@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/YakDriver/swissshepherd/internal/config"
+	"github.com/YakDriver/swissshepherd/internal/doc"
 )
 
 // TestLoad_DefaultsEmbedded confirms the embedded defaults.hcl parses on the
@@ -359,6 +360,11 @@ func TestLoad_CustomSectionHeadingConflicts(t *testing.T) {
   section "other" { heading_text = "Notes" }`, wantErr: "same heading text"},
 		"duplicate explicit custom headings": {sections: `section "first" { heading_text = "IAM Permissions" }
   section "second" { heading_text = "IAM Permissions" }`, wantErr: "same heading text"},
+		"default heading matches canonical":     {sections: `section "example_usage" {}`, wantErr: "matches a canonical section"},
+		"default reference prefix":              {sections: `section "argument_notes" {}`, wantErr: "matches a canonical section"},
+		"tfplugindocs default prefix is custom": {style: `doc_style = "tfplugindocs"`, sections: `section "argument_notes" {}`},
+		"duplicate default headings": {sections: `section "notes" {}
+  section "_notes" {}`, wantErr: "same heading text"},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -605,3 +611,64 @@ func TestLoad_DefaultsValidateCleanly(t *testing.T) {
 // Sanity: the helper used by other tests in this package is still where it
 // was before phase 3. Kept here so the file stands alone during review.
 var _ = os.WriteFile
+
+// TestLoad_CanonicalHeadingsMatchParser keeps heading_text validation in step
+// with the parser: config rejects a custom heading as canonical exactly when
+// doc.ParseWithOptions classifies that H2 as a canonical section instead of
+// recording it as an unknown heading. Every canonical section's heading is a
+// candidate, so a section added to AllSectionNames is covered automatically.
+func TestLoad_CanonicalHeadingsMatchParser(t *testing.T) {
+	t.Parallel()
+
+	candidates := []string{
+		"Examples", "Example", "Import Notes", "Importing", "Timeout", "Signatures",
+		"Argument Notes", "Arguments", "Attribute Notes", "Attributes", "Schema",
+		"My Arguments", "My Attributes", "IAM Permissions", "Usage Notes",
+	}
+	for _, n := range config.AllSectionNames {
+		if n != config.SectionTitle {
+			candidates = append(candidates, n.HeadingText())
+		}
+	}
+	styles := map[string]struct {
+		docStyle     string
+		tfplugindocs bool
+	}{
+		"reference":    {docStyle: "reference"},
+		"tfplugindocs": {docStyle: "tfplugindocs", tfplugindocs: true},
+	}
+	for name, st := range styles {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			for _, text := range candidates {
+				cfgPath := filepath.Join(t.TempDir(), "swissshepherd.hcl")
+				writeFile(t, cfgPath, `doc_style = "`+st.docStyle+`"
+type "test" {
+  schema_kind = "none"
+  website_paths = ["docs/{name}.md"]
+  arguments_heading = "My Arguments"
+  attributes_heading = "My Attributes"
+  section "custom" { heading_text = "`+text+`" }
+}`)
+				_, err := config.Load(cfgPath)
+				rejected := err != nil && strings.Contains(err.Error(), "matches a canonical section")
+				if err != nil && !rejected {
+					t.Fatalf("%q: unexpected Load() error: %v", text, err)
+				}
+
+				d, err := doc.ParseWithOptions([]byte("## "+text+"\n"), "test", doc.DefaultHeadingTemplates(), doc.ParseOptions{
+					ArgumentsHeading:  "My Arguments",
+					AttributesHeading: "My Attributes",
+					Tfplugindocs:      st.tfplugindocs,
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				canonical := !slices.ContainsFunc(d.Sections.UnknownHeadings, func(h doc.ChildHeading) bool { return h.Text == text })
+				if rejected != canonical {
+					t.Errorf("%q: config rejects as canonical = %v, parser classifies as canonical = %v", text, rejected, canonical)
+				}
+			}
+		})
+	}
+}

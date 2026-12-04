@@ -73,7 +73,7 @@ type "action" {
 ```
 
 > [!WARNING]
-> An explicit `heading_text` that matches a canonical section (including the `Argument` and `Attribute` prefixes in reference style) or another custom section is a config error.
+> A custom section whose heading, from `heading_text` or title-cased from its name, matches a canonical section (including the `Argument` and `Attribute` prefixes in reference style) or another custom section's heading is a config error. The parser would never record such a heading as the custom section, so the section could never be found.
 
 > [!Note]
 > `heading_text` is only supported for custom sections, not canonical names. Use the type's `arguments_heading` and `attributes_heading` for those two canonical sections. As with other sections, an explicit custom heading participates in presence and order checks at its declared position.

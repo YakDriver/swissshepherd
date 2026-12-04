@@ -585,8 +585,9 @@ func TestSectionPresenceRule_CustomHeadingOrderDeterministic(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Older configurations can have two custom names with the same default
-	// heading. Their equal offsets must not be ordered by map iteration.
+	// config.Load rejects two custom names with the same heading, but a Type
+	// built directly can have them. Their equal offsets must not be ordered
+	// by map iteration.
 	tp := &config.Type{Name: "test", Sections: []config.SectionSpec{{Name: "example"}, {Name: "notes"}, {Name: "_notes"}}}
 	for range 100 {
 		results := (&check.SectionPresenceRule{}).Check(check.CheckContext{Resource: "test", Type: tp, Doc: d})

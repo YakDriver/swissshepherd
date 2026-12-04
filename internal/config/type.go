@@ -280,30 +280,49 @@ func (t *Type) Validate() error {
 	return nil
 }
 
-// validateSectionHeadings rejects explicit custom headings the parser would
-// assign to a canonical section, or that another custom section also claims.
+// validateSectionHeadings rejects a custom section whose heading, explicit or
+// title-cased from its name, the parser would assign to a canonical section
+// or another custom section also has.
 func (t *Type) validateSectionHeadings(tfplugindocs bool) error {
-	for i, spec := range t.Sections {
-		if spec.HeadingText == "" {
+	owner := make(map[string]string, len(t.Sections))
+	for _, spec := range t.Sections {
+		n := spec.SectionName()
+		if n.IsCanonical() {
 			continue
 		}
-		text := spec.HeadingText
-		// Keep these in sync with the H2 classification in doc.ParseWithOptions.
-		if text == "Example Usage" || text == "Timeouts" || text == "Import" || text == "Signature" ||
-			text == t.ArgumentsHeading || text == t.AttributesHeading ||
-			(!tfplugindocs && (strings.HasPrefix(text, "Argument") || strings.HasPrefix(text, "Attribute"))) {
-			return fmt.Errorf("type %q: section %q: heading_text %q matches a canonical section", t.Name, spec.Name, text)
+		text := t.HeadingText(n)
+		if t.canonicalHeading(text, tfplugindocs) {
+			return fmt.Errorf("type %q: section %q: heading %q matches a canonical section", t.Name, spec.Name, text)
 		}
-		for j, other := range t.Sections {
-			if i == j || other.SectionName().IsCanonical() {
-				continue
-			}
-			if text == t.HeadingText(other.SectionName()) {
-				return fmt.Errorf("type %q: sections %q and %q have the same heading text %q", t.Name, spec.Name, other.Name, text)
-			}
+		if prev, ok := owner[text]; ok {
+			return fmt.Errorf("type %q: sections %q and %q have the same heading text %q", t.Name, prev, spec.Name, text)
 		}
+		owner[text] = spec.Name
 	}
 	return nil
+}
+
+// canonicalHeading reports whether doc.ParseWithOptions classifies an H2 with
+// this text as a canonical section rather than an unknown heading. It mirrors
+// the parser's H2 classification; TestLoad_CanonicalHeadingsMatchParser fails
+// if the two disagree.
+func (t *Type) canonicalHeading(text string, tfplugindocs bool) bool {
+	if (t.ArgumentsHeading != "" && text == t.ArgumentsHeading) || (t.AttributesHeading != "" && text == t.AttributesHeading) {
+		return true
+	}
+	if !tfplugindocs && (strings.HasPrefix(text, "Argument") || strings.HasPrefix(text, "Attribute")) {
+		return true
+	}
+	for _, n := range AllSectionNames {
+		switch n {
+		case SectionTitle, SectionArguments, SectionAttributes:
+			continue // H1, or classified above
+		}
+		if text == n.HeadingText() {
+			return true
+		}
+	}
+	return false
 }
 
 // ResolveDocPath expands a type's website_paths templates for the given
