@@ -2313,119 +2313,129 @@ func (r *SchemaDocsRule) checkFormat(ctx CheckContext) []Result {
 		return nil
 	}
 
+	type refSection struct {
+		sec          *doc.Section
+		inAttributes bool
+	}
+	var sections []refSection
+	if ctx.Doc.Sections.Arguments != nil {
+		sections = append(sections, refSection{sec: ctx.Doc.Sections.Arguments})
+	}
+	if ctx.Doc.Sections.Attributes != nil {
+		sections = append(sections, refSection{sec: ctx.Doc.Sections.Attributes, inAttributes: true})
+	}
+	if len(sections) == 0 {
+		return nil
+	}
+	if len(sections) == 2 && sections[1].sec.StartOffset < sections[0].sec.StartOffset {
+		sections[0], sections[1] = sections[1], sections[0]
+	}
+
 	noCode := enabled(r.NoCodeBlocks)
 	singleLine := enabled(r.SingleLineAttrs)
 	uninterrupted := enabled(r.UninterruptedLists)
 
 	var results []Result
-	var inSection bool
-	var inAttributes bool
-	var fenceChar byte
-	fenceLen := 0
-	var inList bool
-	var prevWasAttr bool
-	// attrStack tracks attribute names at each indentation level for nesting validation.
-	// Index 0 = top-level (0 spaces), 1 = first indent (4 spaces), etc.
-	var attrStack []string
-	scanner := bufio.NewScanner(bytes.NewReader(source))
-	lineNum := 0
-
-	for scanner.Scan() {
-		lineNum++
-		line := scanner.Text()
-
-		if strings.HasPrefix(line, "## Argument Reference") || strings.HasPrefix(line, "## Attribute Reference") {
-			inSection = true
-			inAttributes = strings.HasPrefix(line, "## Attribute")
-			inList = false
-			prevWasAttr = false
-			continue
-		}
-		if inSection && strings.HasPrefix(line, "## ") {
-			inSection = false
-			fenceChar, fenceLen = 0, 0
-			inList = false
-		}
-		if !inSection {
+	for _, s := range sections {
+		start, end := s.sec.StartOffset, s.sec.EndOffset
+		if start < 0 || end <= start || end > len(source) {
 			continue
 		}
 
-		if char, length, closer := fenceDelimiter(line); length > 0 {
-			if noCode && fenceChar == 0 {
-				results = append(results, Result{
-					Rule: r.Name(), Resource: ctx.Resource, Severity: SeverityError,
-					Message: fmt.Sprintf("code block in argument/attribute section (line %d)", lineNum),
-				})
+		var fenceChar byte
+		fenceLen := 0
+		var inList bool
+		var prevWasAttr bool
+		// attrStack tracks attribute names at each indentation level for nesting validation.
+		// Index 0 = top-level (0 spaces), 1 = first indent (4 spaces), etc.
+		var attrStack []string
+		scanner := bufio.NewScanner(bytes.NewReader(source[start:end]))
+		lineNum := bytes.Count(source[:start], []byte("\n"))
+		firstLine := true
+
+		for scanner.Scan() {
+			lineNum++
+			line := scanner.Text()
+			if firstLine {
+				firstLine = false
+				continue
 			}
-			switch {
-			case fenceChar == 0:
-				fenceChar, fenceLen = char, length
-			case closer && char == fenceChar && length >= fenceLen:
-				fenceChar, fenceLen = 0, 0
+
+			if char, length, closer := fenceDelimiter(line); length > 0 {
+				if noCode && fenceChar == 0 {
+					results = append(results, Result{
+						Rule: r.Name(), Resource: ctx.Resource, Severity: SeverityError,
+						Message: fmt.Sprintf("code block in argument/attribute section (line %d)", lineNum),
+					})
+				}
+				switch {
+				case fenceChar == 0:
+					fenceChar, fenceLen = char, length
+				case closer && char == fenceChar && length >= fenceLen:
+					fenceChar, fenceLen = 0, 0
+				}
+				continue
 			}
-			continue
-		}
-		if fenceChar != 0 {
-			continue
-		}
+			if fenceChar != 0 {
+				continue
+			}
 
-		isAttrLine := strings.HasPrefix(line, "* `")
-		isHeading := strings.HasPrefix(line, "#")
-		isBlank := line == ""
+			isAttrLine := strings.HasPrefix(line, "* `")
+			isHeading := strings.HasPrefix(line, "#")
+			isBlank := line == ""
 
-		if singleLine && prevWasAttr && !isAttrLine && !isHeading && !isBlank && strings.HasPrefix(line, "  ") {
-			trimmed := strings.TrimLeft(line, " ")
-			isIndentedAttr := strings.HasPrefix(trimmed, "* `")
-			if isIndentedAttr {
-				if inAttributes && enabled(r.AllowAttributeIndentation) {
-					indent := len(line) - len(trimmed)
-					level := indent / 4 // 4 spaces per level
-					name := extractAttrName(trimmed)
-					// Update stack for this level.
-					if level < len(attrStack) {
-						attrStack = attrStack[:level]
+			if singleLine && prevWasAttr && !isAttrLine && !isHeading && !isBlank && strings.HasPrefix(line, "  ") {
+				trimmed := strings.TrimLeft(line, " ")
+				isIndentedAttr := strings.HasPrefix(trimmed, "* `")
+				if isIndentedAttr {
+					if s.inAttributes && enabled(r.AllowAttributeIndentation) {
+						indent := len(line) - len(trimmed)
+						level := indent / 4 // 4 spaces per level
+						name := extractAttrName(trimmed)
+						if level < len(attrStack) {
+							attrStack = attrStack[:level]
+						}
+						attrStack = append(attrStack, name)
+						if ctx.Schema != nil && level >= 1 {
+							results = append(results, r.validateIndentedAttr(ctx, attrStack, lineNum)...)
+						}
+						continue
 					}
-					attrStack = append(attrStack, name)
-					// Validate against schema if available.
-					if ctx.Schema != nil && level >= 1 {
-						results = append(results, r.validateIndentedAttr(ctx, attrStack, lineNum)...)
+					section := "Argument Reference"
+					if s.inAttributes {
+						section = "Attribute Reference"
 					}
-					continue
+					results = append(results, Result{
+						Rule: r.Name(), Resource: ctx.Resource, Severity: SeverityWarning,
+						Message: fmt.Sprintf("indented sub-attribute in %s (line %d); use a subsection heading instead", section, lineNum),
+					})
+				} else {
+					results = append(results, Result{
+						Rule: r.Name(), Resource: ctx.Resource, Severity: SeverityWarning,
+						Message: fmt.Sprintf("multi-line attribute description (line %d); each attribute should be on one line", lineNum),
+					})
 				}
-				section := "Argument Reference"
-				if inAttributes {
-					section = "Attribute Reference"
-				}
+			}
+
+			if uninterrupted && inList && !isAttrLine && !isHeading && !isBlank && !strings.HasPrefix(line, "  ") && !isListProse(line) {
 				results = append(results, Result{
 					Rule: r.Name(), Resource: ctx.Resource, Severity: SeverityWarning,
-					Message: fmt.Sprintf("indented sub-attribute in %s (line %d); use a subsection heading instead", section, lineNum),
+					Message: fmt.Sprintf("attribute list interrupted (line %d): %q", lineNum, truncate(line, 60)),
 				})
-			} else {
-				results = append(results, Result{
-					Rule: r.Name(), Resource: ctx.Resource, Severity: SeverityWarning,
-					Message: fmt.Sprintf("multi-line attribute description (line %d); each attribute should be on one line", lineNum),
-				})
+				inList = false
 			}
-		}
 
-		if uninterrupted && inList && !isAttrLine && !isHeading && !isBlank && !strings.HasPrefix(line, "  ") && !isListProse(line) {
-			results = append(results, Result{
-				Rule: r.Name(), Resource: ctx.Resource, Severity: SeverityWarning,
-				Message: fmt.Sprintf("attribute list interrupted (line %d): %q", lineNum, truncate(line, 60)),
-			})
-			inList = false
+			if isAttrLine {
+				inList = true
+				name := extractAttrName(line)
+				attrStack = []string{name}
+			}
+			if isHeading {
+				inList = false
+				attrStack = nil
+			}
+			prevWasAttr = isAttrLine || (prevWasAttr && strings.HasPrefix(line, "  ") && strings.HasPrefix(strings.TrimLeft(line, " "), "* `"))
 		}
-
-		if isAttrLine {
-			inList = true
-			name := extractAttrName(line)
-			attrStack = []string{name}
-		}
-		if isHeading {
-			inList = false
-			attrStack = nil
-		}
-		prevWasAttr = isAttrLine || (prevWasAttr && strings.HasPrefix(line, "  ") && strings.HasPrefix(strings.TrimLeft(line, " "), "* `"))
 	}
 
 	return results

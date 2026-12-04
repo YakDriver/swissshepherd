@@ -1137,3 +1137,198 @@ func TestSchemaDocs_CtyObjectDeprecation(t *testing.T) {
 		})
 	}
 }
+
+func TestSchemaDocsRule_FormatScannedByParsedSection(t *testing.T) {
+	t.Parallel()
+
+	allowIndent := true
+	disallowIndent := false
+
+	testCases := map[string]struct {
+		md      string
+		opts    doc.ParseOptions
+		rule    *check.SchemaDocsRule
+		want    []string
+		notWant []string
+	}{
+		"plural arguments and attributes headings": {
+			md: strings.Join([]string{
+				"# Resource: test",
+				"",
+				"## Arguments Reference",
+				"",
+				"```hcl",
+				"example = true",
+				"```",
+				"",
+				"* `name` - (Required) Name.",
+				"  Continuation line.",
+				"* `nested` - (Optional) Nested block.",
+				"    * `child` - (Optional) Child field.",
+				"",
+				"## Attributes Reference",
+				"",
+				"* `id` - Resource ID.",
+				"Stray prose interrupting the list.",
+				"",
+				"```",
+				"output = true",
+				"```",
+				"",
+			}, "\n"),
+			want: []string{
+				"code block in argument/attribute section (line 5)",
+				"multi-line attribute description (line 10)",
+				"indented sub-attribute in Argument Reference (line 12)",
+				"attribute list interrupted (line 17)",
+				"code block in argument/attribute section (line 19)",
+			},
+		},
+		"custom configured headings": {
+			md: strings.Join([]string{
+				"# Resource: test",
+				"",
+				"## Parameters",
+				"",
+				"```",
+				"code in parameters",
+				"```",
+				"",
+				"* `name` - (Required) Name.",
+				"",
+				"## Outputs",
+				"",
+				"* `id` - Identifier.",
+				"    * `sub` - Sub-output.",
+				"",
+			}, "\n"),
+			opts: doc.ParseOptions{
+				ArgumentsHeading:  "Parameters",
+				AttributesHeading: "Outputs",
+			},
+			rule: &check.SchemaDocsRule{AllowAttributeIndentation: &disallowIndent},
+			want: []string{
+				"code block in argument/attribute section (line 5)",
+				"indented sub-attribute in Attribute Reference (line 14)",
+			},
+		},
+		"nested block heading resets list state": {
+			md: strings.Join([]string{
+				"# Resource: test",
+				"",
+				"## Arguments Reference",
+				"",
+				"* `name` - (Required) Name.",
+				"",
+				"### `block` Block",
+				"",
+				"Introductory sentence before the block attributes.",
+				"",
+				"* `enabled` - (Optional) Whether enabled.",
+				"",
+			}, "\n"),
+			notWant: []string{
+				"attribute list interrupted",
+				"code block",
+			},
+		},
+		"non-reference sections ignored": {
+			md: strings.Join([]string{
+				"# Resource: test",
+				"",
+				"## Example Usage",
+				"",
+				"```hcl",
+				`resource "test" "example" {}`,
+				"```",
+				"",
+				"## Arguments Reference",
+				"",
+				"* `name` - (Required) Name.",
+				"",
+				"## Attributes Reference",
+				"",
+				"* `id` - Resource ID.",
+				"",
+				"## Import",
+				"",
+				"```console",
+				"terraform import test.example id",
+				"```",
+				"",
+			}, "\n"),
+			notWant: []string{
+				"code block",
+				"multi-line",
+				"indented sub-attribute",
+				"attribute list interrupted",
+			},
+		},
+		"allow attribute indentation under plural attributes heading": {
+			md: strings.Join([]string{
+				"# Resource: test",
+				"",
+				"## Attributes Reference",
+				"",
+				"* `result` - Computed result.",
+				"    * `detail` - Computed detail.",
+				"",
+			}, "\n"),
+			rule: &check.SchemaDocsRule{AllowAttributeIndentation: &allowIndent},
+			notWant: []string{
+				"indented sub-attribute",
+			},
+		},
+		"attributes section before arguments section": {
+			md: strings.Join([]string{
+				"# Resource: test",
+				"",
+				"## Attributes Reference",
+				"",
+				"```",
+				"attr code",
+				"```",
+				"",
+				"## Arguments Reference",
+				"",
+				"```",
+				"arg code",
+				"```",
+				"",
+			}, "\n"),
+			want: []string{
+				"code block in argument/attribute section (line 5)",
+				"code block in argument/attribute section (line 11)",
+			},
+		},
+	}
+
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			d, err := doc.ParseWithOptions([]byte(tc.md), "test", doc.DefaultHeadingTemplates(), tc.opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			rule := tc.rule
+			if rule == nil {
+				rule = &check.SchemaDocsRule{}
+			}
+			results := rule.Check(check.CheckContext{Resource: "test", Doc: d})
+
+			for _, w := range tc.want {
+				if !slices.ContainsFunc(results, func(r check.Result) bool { return strings.Contains(r.Message, w) }) {
+					t.Errorf("missing %q in:\n  %s", w, joinMessages(results))
+				}
+			}
+			for _, nw := range tc.notWant {
+				for _, r := range results {
+					if strings.Contains(r.Message, nw) {
+						t.Errorf("unexpected finding containing %q: %s", nw, r.Message)
+					}
+				}
+			}
+		})
+	}
+}
