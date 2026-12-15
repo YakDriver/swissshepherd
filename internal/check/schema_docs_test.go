@@ -1336,6 +1336,73 @@ func TestSchemaDocsRule_FormatScannedByParsedSection(t *testing.T) {
 				"indented sub-attribute",
 			},
 		},
+		// google_composer_environment repeats its Argument Reference heading,
+		// once per generation. The parser keeps the first as the section,
+		// so a scan of only its range would skip the other two.
+		"repeated reference headings": {
+			md: strings.Join([]string{
+				"# Resource: test",
+				"",
+				"## Argument Reference for Gen 3",
+				"",
+				"* `a` - (Optional) A.",
+				"",
+				"## Argument Reference for Gen 2",
+				"",
+				"* `b` - (Optional) B.",
+				"  Continuation line.",
+				"",
+				"## Argument Reference for Gen 1",
+				"",
+				"```",
+				"gen 1 code",
+				"```",
+				"",
+				"## Attributes Reference",
+				"",
+				"* `id` - ID.",
+				"",
+			}, "\n"),
+			want: []string{
+				"multi-line attribute description (line 10)",
+				"code block in argument/attribute section (line 14)",
+			},
+		},
+		// In the tfplugindocs style the arguments section is ## Schema, and
+		// its "- `name` (Type)" bullets aren't the "* `name` -" form the
+		// line checks read, so only a code block is reported there. format
+		// is off by default in that style.
+		"tfplugindocs schema: only code blocks": {
+			md: strings.Join([]string{
+				"# test (Resource)",
+				"",
+				"## Schema",
+				"",
+				"### Required",
+				"",
+				"- `name` (String) Name of the",
+				"thing, wrapped.",
+				"",
+				"<a id=\"nestedblock--block\"></a>",
+				"### Nested Schema for `block`",
+				"",
+				"Required:",
+				"",
+				"- `x` (String) X.",
+				"",
+				"```",
+				"code",
+				"```",
+				"",
+			}, "\n"),
+			opts: doc.ParseOptions{ArgumentsHeading: "Schema", Tfplugindocs: true},
+			want: []string{"code block in argument/attribute section (line 17)"},
+			notWant: []string{
+				"multi-line",
+				"attribute list interrupted",
+				"indented sub-attribute",
+			},
+		},
 		"attributes section before arguments section": {
 			md: strings.Join([]string{
 				"# Resource: test",

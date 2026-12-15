@@ -2313,31 +2313,32 @@ func (r *SchemaDocsRule) checkFormat(ctx CheckContext) []Result {
 		return nil
 	}
 
-	type refSection struct {
-		sec          *doc.Section
+	// Every range the parser read as Argument or Attribute Reference,
+	// including repeated headings (#125), in document order.
+	type refExtent struct {
+		doc.Extent
 		inAttributes bool
 	}
-	var sections []refSection
-	if ctx.Doc.Sections.Arguments != nil {
-		sections = append(sections, refSection{sec: ctx.Doc.Sections.Arguments})
+	var extents []refExtent
+	if s := ctx.Doc.Sections.Arguments; s != nil {
+		for _, e := range s.Extents {
+			extents = append(extents, refExtent{Extent: e})
+		}
 	}
-	if ctx.Doc.Sections.Attributes != nil {
-		sections = append(sections, refSection{sec: ctx.Doc.Sections.Attributes, inAttributes: true})
+	if s := ctx.Doc.Sections.Attributes; s != nil {
+		for _, e := range s.Extents {
+			extents = append(extents, refExtent{Extent: e, inAttributes: true})
+		}
 	}
-	if len(sections) == 0 {
-		return nil
-	}
-	if len(sections) == 2 && sections[1].sec.StartOffset < sections[0].sec.StartOffset {
-		sections[0], sections[1] = sections[1], sections[0]
-	}
+	slices.SortFunc(extents, func(a, b refExtent) int { return a.Start - b.Start })
 
 	noCode := enabled(r.NoCodeBlocks)
 	singleLine := enabled(r.SingleLineAttrs)
 	uninterrupted := enabled(r.UninterruptedLists)
 
 	var results []Result
-	for _, s := range sections {
-		start, end := s.sec.StartOffset, s.sec.EndOffset
+	for _, s := range extents {
+		start, end := s.Start, s.End
 		if start < 0 || end <= start || end > len(source) {
 			continue
 		}
