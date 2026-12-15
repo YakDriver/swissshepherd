@@ -965,23 +965,34 @@ func extractBlocks(tree ast.Node, source []byte, idx *lineIndex, doc *Document, 
 	// that subsection's documented attributes.
 	blockAnchors := map[string]string{}
 
-	// closeSection finalizes the current section's EndOffset.
+	// closeSection finalizes the current section's EndOffset and the end of
+	// its open extent, the one assignSection appended last.
 	closeSection := func(endOffset int) {
-		if currentSection != nil && currentSection.EndOffset == 0 {
+		if currentSection == nil {
+			return
+		}
+		if currentSection.EndOffset == 0 {
 			currentSection.EndOffset = endOffset
+		}
+		if e := &currentSection.Extents[len(currentSection.Extents)-1]; e.End == 0 {
+			e.End = endOffset
 		}
 	}
 
 	// headingStartOffset returns the byte offset of a heading's first byte
 	// (the '#' character), found by walking back from Goldmark's content
-	// start to the previous newline.
+	// start to the previous newline. An empty heading ("## ") has no lines,
+	// so its block position is used instead; without it the offset was 0,
+	// which closed the previous section at 0.
 	headingStartOffset := func(heading *ast.Heading) int {
 		startOff := 0
 		if lines := heading.Lines(); lines.Len() > 0 {
 			startOff = lines.At(0).Start
-			for startOff > 0 && source[startOff-1] != '\n' {
-				startOff--
-			}
+		} else if p := heading.Pos(); p > 0 {
+			startOff = p
+		}
+		for startOff > 0 && source[startOff-1] != '\n' {
+			startOff--
 		}
 		return startOff
 	}
@@ -990,13 +1001,15 @@ func extractBlocks(tree ast.Node, source []byte, idx *lineIndex, doc *Document, 
 	// the current accumulator target for paragraphs and code blocks that follow.
 	// Only the first occurrence of each section is captured — duplicate headings
 	// keep pointing at the first one so rules can still reason about "the"
-	// section without the walker silently replacing it.
+	// section without the walker silently replacing it. Each occurrence's
+	// range is still recorded in Extents.
 	assignSection := func(field **Section, heading *ast.Heading, text string) {
 		startOff := headingStartOffset(heading)
 		closeSection(startOff)
 		if *field == nil {
 			*field = &Section{Heading: heading, Text: text, StartOffset: startOff}
 		}
+		(*field).Extents = append((*field).Extents, Extent{Start: startOff})
 		currentSection = *field
 	}
 

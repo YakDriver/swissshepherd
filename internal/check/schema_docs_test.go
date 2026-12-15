@@ -1194,3 +1194,309 @@ func TestSchemaDocs_CtyObjectDeprecation(t *testing.T) {
 		})
 	}
 }
+
+func TestSchemaDocsRule_FormatScannedByParsedSection(t *testing.T) {
+	t.Parallel()
+
+	allowIndent := true
+	disallowIndent := false
+
+	testCases := map[string]struct {
+		md      string
+		opts    doc.ParseOptions
+		rule    *check.SchemaDocsRule
+		want    []string
+		notWant []string
+	}{
+		"plural arguments and attributes headings": {
+			md: strings.Join([]string{
+				"# Resource: test",
+				"",
+				"## Arguments Reference",
+				"",
+				"```hcl",
+				"example = true",
+				"```",
+				"",
+				"* `name` - (Required) Name.",
+				"  Continuation line.",
+				"* `nested` - (Optional) Nested block.",
+				"    * `child` - (Optional) Child field.",
+				"",
+				"## Attributes Reference",
+				"",
+				"* `id` - Resource ID.",
+				"Stray prose interrupting the list.",
+				"",
+				"```",
+				"output = true",
+				"```",
+				"",
+			}, "\n"),
+			want: []string{
+				"code block in argument/attribute section (line 5)",
+				"multi-line attribute description (line 10)",
+				"indented sub-attribute in Argument Reference (line 12)",
+				"attribute list interrupted (line 17)",
+				"code block in argument/attribute section (line 19)",
+			},
+		},
+		"custom configured headings": {
+			md: strings.Join([]string{
+				"# Resource: test",
+				"",
+				"## Parameters",
+				"",
+				"```",
+				"code in parameters",
+				"```",
+				"",
+				"* `name` - (Required) Name.",
+				"",
+				"## Outputs",
+				"",
+				"* `id` - Identifier.",
+				"    * `sub` - Sub-output.",
+				"",
+			}, "\n"),
+			opts: doc.ParseOptions{
+				ArgumentsHeading:  "Parameters",
+				AttributesHeading: "Outputs",
+			},
+			rule: &check.SchemaDocsRule{AllowAttributeIndentation: &disallowIndent},
+			want: []string{
+				"code block in argument/attribute section (line 5)",
+				"indented sub-attribute in Attribute Reference (line 14)",
+			},
+		},
+		"nested block heading resets list state": {
+			md: strings.Join([]string{
+				"# Resource: test",
+				"",
+				"## Arguments Reference",
+				"",
+				"* `name` - (Required) Name.",
+				"",
+				"### `block` Block",
+				"",
+				"Introductory sentence before the block attributes.",
+				"",
+				"* `enabled` - (Optional) Whether enabled.",
+				"",
+			}, "\n"),
+			notWant: []string{
+				"attribute list interrupted",
+				"code block",
+			},
+		},
+		"non-reference sections ignored": {
+			md: strings.Join([]string{
+				"# Resource: test",
+				"",
+				"## Example Usage",
+				"",
+				"```hcl",
+				`resource "test" "example" {}`,
+				"```",
+				"",
+				"## Arguments Reference",
+				"",
+				"* `name` - (Required) Name.",
+				"",
+				"## Attributes Reference",
+				"",
+				"* `id` - Resource ID.",
+				"",
+				"## Import",
+				"",
+				"```console",
+				"terraform import test.example id",
+				"```",
+				"",
+			}, "\n"),
+			notWant: []string{
+				"code block",
+				"multi-line",
+				"indented sub-attribute",
+				"attribute list interrupted",
+			},
+		},
+		"allow attribute indentation under plural attributes heading": {
+			md: strings.Join([]string{
+				"# Resource: test",
+				"",
+				"## Attributes Reference",
+				"",
+				"* `result` - Computed result.",
+				"    * `detail` - Computed detail.",
+				"",
+			}, "\n"),
+			rule: &check.SchemaDocsRule{AllowAttributeIndentation: &allowIndent},
+			notWant: []string{
+				"indented sub-attribute",
+			},
+		},
+		// google_composer_environment repeats its Argument Reference heading,
+		// once per generation. The parser keeps the first as the section,
+		// so a scan of only its range would skip the other two.
+		"repeated reference headings": {
+			md: strings.Join([]string{
+				"# Resource: test",
+				"",
+				"## Argument Reference for Gen 3",
+				"",
+				"* `a` - (Optional) A.",
+				"",
+				"## Argument Reference for Gen 2",
+				"",
+				"* `b` - (Optional) B.",
+				"  Continuation line.",
+				"",
+				"## Argument Reference for Gen 1",
+				"",
+				"```",
+				"gen 1 code",
+				"```",
+				"",
+				"## Attributes Reference",
+				"",
+				"* `id` - ID.",
+				"",
+			}, "\n"),
+			want: []string{
+				"multi-line attribute description (line 10)",
+				"code block in argument/attribute section (line 14)",
+			},
+		},
+		// In the tfplugindocs style the arguments section is ## Schema, and
+		// its fields are "- `name` (Type)" bullets, so the bullet checks
+		// don't run there: a "* `x` -" line is description text, such as a
+		// list of values. Only a code block is reported. format is off by
+		// default in that style.
+		"tfplugindocs schema: only code blocks": {
+			md: strings.Join([]string{
+				"# test (Resource)",
+				"",
+				"## Schema",
+				"",
+				"### Required",
+				"",
+				"- `name` (String) Name of the",
+				"thing, wrapped.",
+				"- `mode` (String) The mode. Valid values:",
+				"* `fast` - Fast mode.",
+				"  Explained further.",
+				"",
+				"Prose after the values.",
+				"",
+				"<a id=\"nestedblock--block\"></a>",
+				"### Nested Schema for `block`",
+				"",
+				"Required:",
+				"",
+				"- `x` (String) X.",
+				"",
+				"```",
+				"code",
+				"```",
+				"",
+			}, "\n"),
+			opts: doc.ParseOptions{ArgumentsHeading: "Schema", Tfplugindocs: true},
+			rule: &check.SchemaDocsRule{Tfplugindocs: true},
+			want: []string{"code block in argument/attribute section (line 22)"},
+			notWant: []string{
+				"multi-line",
+				"attribute list interrupted",
+				"indented sub-attribute",
+			},
+		},
+		// azurerm_application_gateway separates bullets with a line holding
+		// one space. Markdown reads it as blank, so it neither interrupts
+		// the list nor continues the bullet before it.
+		"whitespace-only line is blank": {
+			md: strings.Join([]string{
+				"# Resource: test",
+				"",
+				"## Arguments Reference",
+				"",
+				"* `port` - (Required) Port.",
+				" ",
+				"* `protocol` - (Required) Protocol.",
+				"  ",
+				"* `name` - (Required) Name.",
+				"",
+			}, "\n"),
+			notWant: []string{"attribute list interrupted", "multi-line"},
+		},
+		// An empty H2 has no text for Goldmark to record a line for. The
+		// section before it must still end at the heading, not at offset 0.
+		"empty heading after a reference section": {
+			md: strings.Join([]string{
+				"# Resource: test",
+				"",
+				"## Argument Reference",
+				"",
+				"```",
+				"code",
+				"```",
+				"",
+				"## ",
+				"",
+				"## Import",
+				"",
+			}, "\n"),
+			want: []string{"code block in argument/attribute section (line 5)"},
+		},
+		"attributes section before arguments section": {
+			md: strings.Join([]string{
+				"# Resource: test",
+				"",
+				"## Attributes Reference",
+				"",
+				"```",
+				"attr code",
+				"```",
+				"",
+				"## Arguments Reference",
+				"",
+				"```",
+				"arg code",
+				"```",
+				"",
+			}, "\n"),
+			want: []string{
+				"code block in argument/attribute section (line 5)",
+				"code block in argument/attribute section (line 11)",
+			},
+		},
+	}
+
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			d, err := doc.ParseWithOptions([]byte(tc.md), "test", doc.DefaultHeadingTemplates(), tc.opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			rule := tc.rule
+			if rule == nil {
+				rule = &check.SchemaDocsRule{}
+			}
+			results := rule.Check(check.CheckContext{Resource: "test", Doc: d})
+
+			for _, w := range tc.want {
+				if !slices.ContainsFunc(results, func(r check.Result) bool { return strings.Contains(r.Message, w) }) {
+					t.Errorf("missing %q in:\n  %s", w, joinMessages(results))
+				}
+			}
+			for _, nw := range tc.notWant {
+				for _, r := range results {
+					if strings.Contains(r.Message, nw) {
+						t.Errorf("unexpected finding containing %q: %s", nw, r.Message)
+					}
+				}
+			}
+		})
+	}
+}

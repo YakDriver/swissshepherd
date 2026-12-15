@@ -33,6 +33,19 @@ type Section struct {
 	// patterns (e.g. import block format) slice source[StartOffset:EndOffset].
 	StartOffset int
 	EndOffset   int
+
+	// Extents holds the byte range of every heading the parser assigned to
+	// this section, in document order. A doc can repeat a section's heading
+	// ("## Argument Reference for Gen 2" after "...for Gen 3"); the repeat's
+	// content is gathered into this Section, but StartOffset and EndOffset
+	// cover only the first. Extents[0] is always that first range. Rules that
+	// scan raw source for the whole section scan every extent.
+	Extents []Extent
+}
+
+// Extent is a byte range [Start, End) in a doc's source.
+type Extent struct {
+	Start, End int
 }
 
 // ChildHeading records a heading nested inside a section.

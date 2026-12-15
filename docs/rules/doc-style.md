@@ -34,7 +34,7 @@ The style chooses defaults; every one can still be set in the config, except whe
   - `skip_blocks` defaults to none: `timeouts` is documented in `## Schema`.
   - `nested_object_attributes` defaults to true: every object attribute has its own `Nested Schema for` heading with its fields.
   - `description` defaults to off: tfplugindocs copies descriptions from the schema, so a weak description is a schema fix, and the default `bad_prefixes` are AWS style.
-  - `format` defaults to off. It scans raw lines for the reference style's `` * `name` - `` bullets between `## Argument Reference` and `## Attribute Reference` headings it matches by text, so it never ran on `## Schema`; turning it on there does nothing (§5).
+  - `format` defaults to off. It scans each section the parser reads as Argument or Attribute Reference, `## Schema` included, but its bullet checks read the reference style's `` * `name` - `` lines. Turned on in this style, it reports only code blocks (§5).
   - Label findings name the group: `"boundary" is listed under Read-Only but is optional in the schema; list it under Optional`.
   - A root `id` with no schema description is accepted under Read-Only whatever its flags, because tfplugindocs puts it there (SDKv2 makes `id` Optional+Computed). Older releases listed it by its flags (the ldap provider's docs), which is also accepted. `schema.Attribute.Described` carries whether the schema has a description, so this doesn't guess.
   - On function pages, the `## Arguments` list (`` 1. `name` (Type) ... ``) is compared with the function's parameters, both ways. Labels and ordering don't apply: arguments are positional and unlabeled.
@@ -75,7 +75,7 @@ What stays the same: field homes collapse to one section, but every other `schem
 |---|---|---|
 | Fields whose every home section is missing | Nothing to check them against | The §3 warning, which names them; `section_presence` when the type requires the section |
 | Description style in the tfplugindocs style | Descriptions are the schema's | Nothing by default; `description = true` turns it back on |
-| `format` (code blocks, multi-line and indented bullets, interrupted lists) in `## Schema`, and in any reference section whose heading isn't exactly `## Argument Reference` or `## Attribute Reference` (`## Arguments Reference` and `## Attributes Reference` on azurerm and google, a configured `attributes_heading`) | `checkFormat` finds sections by heading text, not from the parsed sections. Pre-existing for azurerm and google; scanning by parsed section would add findings there that need their own corpus review | Nothing | #125 |
+| `format`'s multi-line, indented-bullet, and interrupted-list checks in `## Schema` | They read the reference style's `` * `name` - `` bullets; tfplugindocs writes `` - `name` (Type) `` and wraps descriptions by design | Nothing. With `format` on, code blocks in `## Schema` are still reported |
 | Labels and order of function arguments | Positional, unlabeled | `signature_section` for the signature; §2 for presence both ways |
 | A root `id` without a description listed under Read-Only or under its flag's group | Both are what tfplugindocs writes | Nothing, by design |
 | Docs written in the other style | One style per provider | Their sections are unknown sections (`section_presence`) and the §3 warning |

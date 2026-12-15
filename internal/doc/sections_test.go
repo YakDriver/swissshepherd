@@ -282,6 +282,75 @@ Second import prose.
 	}
 }
 
+// TestSections_DuplicateHeadingExtents pins #125: every heading the parser
+// assigns to a section records its byte range, in document order, while
+// StartOffset and EndOffset stay the first heading's. An extent ends at the
+// next H2 of any kind, including an unknown one, and the last at EOF.
+func TestSections_DuplicateHeadingExtents(t *testing.T) {
+	t.Parallel()
+
+	source := "# Resource: test\n\n" +
+		"## Argument Reference for Gen 3\n\n* `a` - (Optional) A.\n\n" +
+		"## Argument Reference for Gen 2\n\n* `b` - (Optional) B.\n\n" +
+		"## Notes\n\nNot a reference section.\n\n" +
+		"## Argument Reference for Gen 1\n\n* `c` - (Optional) C.\n"
+	d, err := doc.Parse([]byte(source), "test")
+	if err != nil {
+		t.Fatalf("parse error: %v", err)
+	}
+	s := d.Sections.Arguments
+	if s == nil {
+		t.Fatal("Arguments section missing")
+	}
+	var got []string
+	for _, e := range s.Extents {
+		got = append(got, source[e.Start:e.End])
+	}
+	want := []string{
+		"## Argument Reference for Gen 3\n\n* `a` - (Optional) A.\n\n",
+		"## Argument Reference for Gen 2\n\n* `b` - (Optional) B.\n\n",
+		"## Argument Reference for Gen 1\n\n* `c` - (Optional) C.\n",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("extents = %q, want %q", got, want)
+	}
+	if first := s.Extents[0]; s.StartOffset != first.Start || s.EndOffset != first.End {
+		t.Errorf("StartOffset/EndOffset = %d/%d, want the first extent %d/%d", s.StartOffset, s.EndOffset, first.Start, first.End)
+	}
+}
+
+// TestSections_EmptyHeadingClosesSection: an empty ATX heading ("## ") has no
+// text, so Goldmark records no line for it. Its offset comes from the block
+// position instead, so the section before it ends at the heading, not at 0.
+func TestSections_EmptyHeadingClosesSection(t *testing.T) {
+	t.Parallel()
+
+	for name, empty := range map[string]string{"bare": "##", "trailing space": "## ", "closing hashes": "## ##"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			source := "# Resource: test\n\n## Argument Reference\n\n* `a` - (Optional) A.\n\n" + empty + "\n\n## Import\n\nx\n"
+			d, err := doc.Parse([]byte(source), "test")
+			if err != nil {
+				t.Fatalf("parse error: %v", err)
+			}
+			s := d.Sections.Arguments
+			if s == nil {
+				t.Fatal("Arguments section missing")
+			}
+			if s.EndOffset <= s.StartOffset {
+				t.Fatalf("EndOffset %d <= StartOffset %d", s.EndOffset, s.StartOffset)
+			}
+			want := "## Argument Reference\n\n* `a` - (Optional) A.\n\n"
+			if got := source[s.StartOffset:s.EndOffset]; got != want {
+				t.Errorf("section = %q, want %q", got, want)
+			}
+			if e := s.Extents[0]; e.Start != s.StartOffset || e.End != s.EndOffset {
+				t.Errorf("extent = %+v, want %d/%d", e, s.StartOffset, s.EndOffset)
+			}
+		})
+	}
+}
+
 // TestSections_DoesNotBreakExistingBlocks is an integration guard: the section
 // walker and the existing block walker run from the same ast.Walk, so this
 // confirms adding Sections did not regress ArgumentBlocks / AttributeBlocks.
