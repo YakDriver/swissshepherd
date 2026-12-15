@@ -1403,6 +1403,24 @@ func TestSchemaDocsRule_FormatScannedByParsedSection(t *testing.T) {
 				"indented sub-attribute",
 			},
 		},
+		// azurerm_application_gateway separates bullets with a line holding
+		// one space. Markdown reads it as blank, so it neither interrupts
+		// the list nor continues the bullet before it.
+		"whitespace-only line is blank": {
+			md: strings.Join([]string{
+				"# Resource: test",
+				"",
+				"## Arguments Reference",
+				"",
+				"* `port` - (Required) Port.",
+				" ",
+				"* `protocol` - (Required) Protocol.",
+				"  ",
+				"* `name` - (Required) Name.",
+				"",
+			}, "\n"),
+			notWant: []string{"attribute list interrupted", "multi-line"},
+		},
 		"attributes section before arguments section": {
 			md: strings.Join([]string{
 				"# Resource: test",

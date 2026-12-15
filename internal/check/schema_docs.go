@@ -2385,7 +2385,7 @@ func (r *SchemaDocsRule) checkFormat(ctx CheckContext) []Result {
 			// A thematic break ends a list the way a heading does: providers
 			// such as azurerm separate block descriptions with "---" (#135).
 			isHeading := strings.HasPrefix(line, "#") || thematicBreak(line)
-			isBlank := line == ""
+			isBlank := strings.TrimSpace(line) == "" // Markdown reads a whitespace-only line as blank
 
 			if singleLine && prevWasAttr && !isAttrLine && !isHeading && !isBlank && strings.HasPrefix(line, "  ") {
 				trimmed := strings.TrimLeft(line, " ")
