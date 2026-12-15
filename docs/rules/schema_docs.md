@@ -14,7 +14,7 @@ All enabled by default; disable individually via the rule's config block.
 | `coverage`    | Every schema field is documented, in its one home section and only there (a field listed in both reference sections is an error, also reported with only `labels` on); every schema field is documented in the section its path resolves to; every documented field exists at every path its section documents; a section shared by several paths is right for all of them; headings that document nothing, or the same key twice, are reported (see [Coverage: which section documents a block](#coverage-which-section-documents-a-block)) |
 | `deprecated`  | Deprecation status matches between schema and docs (both directions); a mismatch is an error. Fields of a cty object type (`list(object({...}))` and the like) aren't checked: the schema JSON has no deprecation flag for them ([object-typed-attributes.md](object-typed-attributes.md#deprecation-of-cty-object-fields)) |
 | `description` | Descriptions don't start with weak/redundant/meta prefixes ("The ", "This ", "Contains ", "Used ", etc.). One finding per bullet, so same-named bullets in different sections are each reported |
-| `format`      | No code blocks in arg/attr sections; single-line attrs; uninterrupted lists                                                       |
+| `format`      | No code blocks in arg/attr sections; single-line attrs; uninterrupted lists (a heading or a thematic break such as `---` ends a list, so neither it nor the prose after it interrupts one) |
 | `heading`     | Block headings match the preferred template style. Style only: whether a heading documents the right block is `coverage`'s job     |
 | `labels`      | Arguments carry a present, schema-correct label — (Required)/(Optional), or (Read-Only) for read-only attributes when allow_inline_read_only = true; attributes carry none. A wrong label is an error, a missing one a warning |
 | `ordering`    | Attributes alphabetical (single-byline lists as one group; split required/optional bylines as separate groups)                    |
@@ -58,7 +58,7 @@ check "schema_docs" {
   # Format options
   no_code_blocks              = true   # no fenced code blocks in arg/attr sections
   single_line_attrs           = true   # each attribute on one line
-  uninterrupted_lists         = true   # no paragraphs between list items
+  uninterrupted_lists         = true   # no paragraphs between list items; a heading or --- ends the list
   allow_attribute_indentation = true   # allow indented sub-attributes in Attribute Reference (default: true)
 
   # Object-typed attribute coverage (opt-in; default false)

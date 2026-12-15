@@ -36,7 +36,7 @@ swissshepherd compares a Terraform provider's schema against its markdown docume
 - **Description style issues** — descriptions starting with articles or fluff words, reported once per bullet
 - **Misplaced computed attributes** — computed-only attributes in the Argument Reference section
 - **Heading style mismatches** — nested block headings not matching the preferred format, and prose lead-ins standing in for a heading
-- **Format / structure issues** — code blocks inside argument sections, multi-line attribute descriptions, interrupted attribute lists
+- **Format / structure issues** — code blocks inside argument sections, multi-line attribute descriptions, attribute lists interrupted by prose (a heading or a `---` thematic break ends a list)
 - **Label violations** — arguments missing a (Required)/(Optional) label, or carrying one that contradicts the schema (e.g. (Required) on an Optional attribute) (and optionally (Read-Only) when allow_inline_read_only = true); attributes that have labels; or arguments documented only under Attribute Reference
 - **Byline mismatches** — section introductory paragraph doesn't match expected text
 - **Frontmatter problems** — missing required YAML fields, forbidden fields present, disallowed subcategories

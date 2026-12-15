@@ -2370,7 +2370,9 @@ func (r *SchemaDocsRule) checkFormat(ctx CheckContext) []Result {
 		}
 
 		isAttrLine := strings.HasPrefix(line, "* `")
-		isHeading := strings.HasPrefix(line, "#")
+		// A thematic break ends a list the way a heading does: providers
+		// such as azurerm separate block descriptions with "---" (#135).
+		isHeading := strings.HasPrefix(line, "#") || thematicBreak(line)
 		isBlank := line == ""
 
 		if singleLine && prevWasAttr && !isAttrLine && !isHeading && !isBlank && strings.HasPrefix(line, "  ") {
@@ -3541,6 +3543,32 @@ func checkSliceOrdering(names []string, resource, ruleName, section, blockName s
 		}
 	}
 	return nil
+}
+
+// thematicBreak reports whether line is a CommonMark thematic break: up to
+// three spaces of indentation, then three or more of one of '-', '*', or '_',
+// with only spaces or tabs between them.
+func thematicBreak(line string) bool {
+	t := strings.TrimLeft(line, " ")
+	if len(line)-len(t) > 3 || t == "" {
+		return false
+	}
+	switch t[0] {
+	case '-', '*', '_':
+	default:
+		return false
+	}
+	n := 0
+	for _, c := range t {
+		switch {
+		case c == rune(t[0]):
+			n++
+		case c == ' ' || c == '\t':
+		default:
+			return false
+		}
+	}
+	return n >= 3
 }
 
 func isListProse(line string) bool {
