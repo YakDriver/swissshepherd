@@ -387,6 +387,63 @@ func TestSchemaDocsRule_InfoStringLineCannotCloseFence(t *testing.T) {
 	}
 }
 
+// TestSchemaDocsRule_ThematicBreakEndsList pins #135: a thematic break ends
+// an attribute list the way a heading does, so neither it nor the lead-in
+// after it is an interrupted list. The azurerm case is the
+// azurerm_container_app_job layout. Prose after a list that isn't separated
+// by a break or heading is still reported.
+func TestSchemaDocsRule_ThematicBreakEndsList(t *testing.T) {
+	t.Parallel()
+
+	const head = "# Resource: test\n\n## Argument Reference\n\n"
+	testCases := map[string]struct {
+		md   string
+		want []string // substrings of the expected findings, in any order
+	}{
+		"azurerm block separator": {
+			md: head + "* `identity` - (Optional) An `identity` block as defined below.\n\n---\n\n" +
+				"A `template` block supports the following:\n\n* `container` - (Required) One or more `container` blocks.\n",
+		},
+		"break variants": {
+			md: head + "* `a` - (Optional) A.\n\n***\n\n* `b` - (Optional) B.\n\n_ _ _\n\n* `c` - (Optional) C.\n",
+		},
+		"indented break after a bullet isn't a continuation": {
+			md: head + "* `a` - (Optional) A.\n  ---\n\n* `b` - (Optional) B.\n",
+		},
+		"prose without a separator still interrupts": {
+			md:   head + "* `a` - (Optional) A.\n\nStray prose.\n\n---\n\n* `b` - (Optional) B.\n",
+			want: []string{`attribute list interrupted (line 7): "Stray prose."`},
+		},
+		"near-miss is prose": {
+			md:   head + "* `a` - (Optional) A.\n\n--- see below\n",
+			want: []string{`attribute list interrupted (line 7): "--- see below"`},
+		},
+	}
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			d, err := doc.Parse([]byte(tc.md), "test")
+			if err != nil {
+				t.Fatal(err)
+			}
+			off := false
+			rule := &check.SchemaDocsRule{Coverage: &off, Labels: &off, Ordering: &off, Description: &off, Heading: &off, Byline: &off, Deprecated: &off}
+			var got []string
+			for _, r := range rule.Check(check.CheckContext{Resource: "test", Doc: d}) {
+				got = append(got, r.Message)
+			}
+			if len(got) != len(tc.want) {
+				t.Fatalf("findings = %q, want %d containing %q", got, len(tc.want), tc.want)
+			}
+			for _, w := range tc.want {
+				if !slices.ContainsFunc(got, func(m string) bool { return strings.Contains(m, w) }) {
+					t.Errorf("missing %q in %q", w, got)
+				}
+			}
+		})
+	}
+}
+
 func TestOrdering_FixtureInOrder(t *testing.T) {
 	t.Parallel()
 

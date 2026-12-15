@@ -328,3 +328,39 @@ func TestResolveSection(t *testing.T) {
 		})
 	}
 }
+
+// TestThematicBreak pins the CommonMark thematic-break shapes that end an
+// attribute list in checkFormat (#135), and near-misses that don't.
+func TestThematicBreak(t *testing.T) {
+	t.Parallel()
+
+	tests := map[string]bool{
+		"---":        true,
+		"***":        true,
+		"___":        true,
+		"-----":      true,
+		"- - -":      true,
+		"* * *":      true,
+		"---  ":      true,
+		"-\t-\t-":    true,
+		"   ---":     true,
+		"    ---":    false, // four spaces: indented code or list content
+		"--":         false,
+		"-*-":        false,
+		"--- x":      false,
+		"* `name` -": false,
+		"- item":     false,
+		"":           false,
+		"   ":        false,
+		"~~~":        false,
+		"```":        false,
+	}
+	for line, want := range tests {
+		t.Run(line, func(t *testing.T) {
+			t.Parallel()
+			if got := thematicBreak(line); got != want {
+				t.Errorf("thematicBreak(%q) = %v, want %v", line, got, want)
+			}
+		})
+	}
+}
