@@ -319,6 +319,38 @@ func TestSections_DuplicateHeadingExtents(t *testing.T) {
 	}
 }
 
+// TestSections_EmptyHeadingClosesSection: an empty ATX heading ("## ") has no
+// text, so Goldmark records no line for it. Its offset comes from the block
+// position instead, so the section before it ends at the heading, not at 0.
+func TestSections_EmptyHeadingClosesSection(t *testing.T) {
+	t.Parallel()
+
+	for name, empty := range map[string]string{"bare": "##", "trailing space": "## ", "closing hashes": "## ##"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			source := "# Resource: test\n\n## Argument Reference\n\n* `a` - (Optional) A.\n\n" + empty + "\n\n## Import\n\nx\n"
+			d, err := doc.Parse([]byte(source), "test")
+			if err != nil {
+				t.Fatalf("parse error: %v", err)
+			}
+			s := d.Sections.Arguments
+			if s == nil {
+				t.Fatal("Arguments section missing")
+			}
+			if s.EndOffset <= s.StartOffset {
+				t.Fatalf("EndOffset %d <= StartOffset %d", s.EndOffset, s.StartOffset)
+			}
+			want := "## Argument Reference\n\n* `a` - (Optional) A.\n\n"
+			if got := source[s.StartOffset:s.EndOffset]; got != want {
+				t.Errorf("section = %q, want %q", got, want)
+			}
+			if e := s.Extents[0]; e.Start != s.StartOffset || e.End != s.EndOffset {
+				t.Errorf("extent = %+v, want %d/%d", e, s.StartOffset, s.EndOffset)
+			}
+		})
+	}
+}
+
 // TestSections_DoesNotBreakExistingBlocks is an integration guard: the section
 // walker and the existing block walker run from the same ast.Walk, so this
 // confirms adding Sections did not regress ArgumentBlocks / AttributeBlocks.

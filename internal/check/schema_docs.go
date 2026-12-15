@@ -2333,8 +2333,11 @@ func (r *SchemaDocsRule) checkFormat(ctx CheckContext) []Result {
 	slices.SortFunc(extents, func(a, b refExtent) int { return a.Start - b.Start })
 
 	noCode := enabled(r.NoCodeBlocks)
-	singleLine := enabled(r.SingleLineAttrs)
-	uninterrupted := enabled(r.UninterruptedLists)
+	// The bullet checks read the reference style's "* `name` -" field
+	// bullets. tfplugindocs fields are "- `name` (Type)", so a "* `x` -" line
+	// there is description text (a list of values), not a field.
+	singleLine := enabled(r.SingleLineAttrs) && !r.Tfplugindocs
+	uninterrupted := enabled(r.UninterruptedLists) && !r.Tfplugindocs
 
 	var results []Result
 	for _, s := range extents {

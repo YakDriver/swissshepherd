@@ -981,14 +981,18 @@ func extractBlocks(tree ast.Node, source []byte, idx *lineIndex, doc *Document, 
 
 	// headingStartOffset returns the byte offset of a heading's first byte
 	// (the '#' character), found by walking back from Goldmark's content
-	// start to the previous newline.
+	// start to the previous newline. An empty heading ("## ") has no lines,
+	// so its block position is used instead; without it the offset was 0,
+	// which closed the previous section at 0.
 	headingStartOffset := func(heading *ast.Heading) int {
 		startOff := 0
 		if lines := heading.Lines(); lines.Len() > 0 {
 			startOff = lines.At(0).Start
-			for startOff > 0 && source[startOff-1] != '\n' {
-				startOff--
-			}
+		} else if p := heading.Pos(); p > 0 {
+			startOff = p
+		}
+		for startOff > 0 && source[startOff-1] != '\n' {
+			startOff--
 		}
 		return startOff
 	}

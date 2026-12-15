@@ -1369,9 +1369,10 @@ func TestSchemaDocsRule_FormatScannedByParsedSection(t *testing.T) {
 			},
 		},
 		// In the tfplugindocs style the arguments section is ## Schema, and
-		// its "- `name` (Type)" bullets aren't the "* `name` -" form the
-		// line checks read, so only a code block is reported there. format
-		// is off by default in that style.
+		// its fields are "- `name` (Type)" bullets, so the bullet checks
+		// don't run there: a "* `x` -" line is description text, such as a
+		// list of values. Only a code block is reported. format is off by
+		// default in that style.
 		"tfplugindocs schema: only code blocks": {
 			md: strings.Join([]string{
 				"# test (Resource)",
@@ -1382,6 +1383,11 @@ func TestSchemaDocsRule_FormatScannedByParsedSection(t *testing.T) {
 				"",
 				"- `name` (String) Name of the",
 				"thing, wrapped.",
+				"- `mode` (String) The mode. Valid values:",
+				"* `fast` - Fast mode.",
+				"  Explained further.",
+				"",
+				"Prose after the values.",
 				"",
 				"<a id=\"nestedblock--block\"></a>",
 				"### Nested Schema for `block`",
@@ -1396,7 +1402,8 @@ func TestSchemaDocsRule_FormatScannedByParsedSection(t *testing.T) {
 				"",
 			}, "\n"),
 			opts: doc.ParseOptions{ArgumentsHeading: "Schema", Tfplugindocs: true},
-			want: []string{"code block in argument/attribute section (line 17)"},
+			rule: &check.SchemaDocsRule{Tfplugindocs: true},
+			want: []string{"code block in argument/attribute section (line 22)"},
 			notWant: []string{
 				"multi-line",
 				"attribute list interrupted",
@@ -1420,6 +1427,25 @@ func TestSchemaDocsRule_FormatScannedByParsedSection(t *testing.T) {
 				"",
 			}, "\n"),
 			notWant: []string{"attribute list interrupted", "multi-line"},
+		},
+		// An empty H2 has no text for Goldmark to record a line for. The
+		// section before it must still end at the heading, not at offset 0.
+		"empty heading after a reference section": {
+			md: strings.Join([]string{
+				"# Resource: test",
+				"",
+				"## Argument Reference",
+				"",
+				"```",
+				"code",
+				"```",
+				"",
+				"## ",
+				"",
+				"## Import",
+				"",
+			}, "\n"),
+			want: []string{"code block in argument/attribute section (line 5)"},
 		},
 		"attributes section before arguments section": {
 			md: strings.Join([]string{
